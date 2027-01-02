@@ -14,6 +14,7 @@ import { Loader2, LocateFixed } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ChromeRow, useShellChrome } from '@/components/app/WindowChrome';
+import { SecretaryRequestsBar } from '@/components/secretary/SecretaryRequestsBar';
 import { SecretaryReturnButton } from '@/components/secretary/SecretaryReturnButton';
 import { SecretaryTakeoverControl } from '@/components/secretary/SecretaryTakeover';
 import { SecretaryTransferControl } from '@/components/secretary/SecretaryTransfer';
@@ -744,6 +745,18 @@ export function ChatView() {
             data-enso="composer-stack"
             className="flex min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain select-text"
           >
+            {project?.kind === 'secretary' && (
+              <SecretaryRequestsBar
+                projectId={project.id}
+                onAnswerQuestion={(question, answer) => {
+                  submitComposer({
+                    text: `Re: ${question.question}\n${answer}`,
+                    images: [],
+                    mentions: [],
+                  });
+                }}
+              />
+            )}
             <ApprovalBar
               approvals={chrome.pendingApprovals ?? []}
               allowSession={chrome.childLockedProfileId === undefined}

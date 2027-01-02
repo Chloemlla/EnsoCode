@@ -252,4 +252,28 @@ describe('buildSecretarySystemPrompt', () => {
     expect(projects).toMatch(/directory name/);
     expect(projects).toMatch(/directoryName/);
   });
+
+  it('Verification 要求数小时前的 PR/分支/Issue 状态必须先复核，Dispatching 要求派活带两轮修复与范围上限', () => {
+    const prompt = buildSecretarySystemPrompt({ profile, persona: '', uiLanguage: 'zh' });
+    const verification = prompt.split('\n\n').find((part) => part.startsWith('Verification:'));
+    expect(verification).toMatch(/Reports from hours ago may be stale/);
+    expect(verification).toMatch(/recheck it/);
+    expect(verification).toMatch(/how old the information is/);
+    const dispatching = prompt.split('\n\n').find((part) => part.startsWith('Dispatching:'));
+    expect(dispatching).toMatch(/cap review-fix rounds at 2/);
+    expect(dispatching).toMatch(/unrelated file edits/);
+  });
+
+  it('包含 <secretary-user-direct> 捎带规则说明', () => {
+    const prompt = buildSecretarySystemPrompt({ profile, persona: '', uiLanguage: 'zh' });
+    expect(prompt).toContain('<secretary-user-direct>');
+    expect(prompt).toMatch(/do not answer, repeat, or relay/i);
+  });
+
+  it('包含 session_ask_escalate、status_update 与 user_question_post 规则说明', () => {
+    const prompt = buildSecretarySystemPrompt({ profile, persona: '', uiLanguage: 'zh' });
+    expect(prompt).toContain('session_ask_escalate');
+    expect(prompt).toContain('status_update');
+    expect(prompt).toContain('user_question_post');
+  });
 });

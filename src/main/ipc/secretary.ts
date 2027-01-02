@@ -46,6 +46,7 @@ import {
   answerNeedsUser,
   buildSecretaryState,
   dismissPending,
+  dismissQuestion,
   dismissResult,
   dispatchPortsFor,
   escalateNeedsUser,
@@ -94,6 +95,11 @@ import {
   transferConversation,
 } from '../services/secretary/lifecycle';
 import { openSecretaryTarget } from '../services/secretary/links';
+import {
+  clearAllSecretaryLiveStatuses,
+  clearSecretaryLiveStatus,
+  getSecretaryLiveStatus,
+} from '../services/secretary/liveStatus';
 import { reportPeerTodos, setPeerDeliveryListener } from '../services/secretary/peers';
 import { secretaryProfileFor } from '../services/secretary/profile';
 import { projectAliasesFromSettings } from '../services/secretary/projectLabel';
@@ -690,7 +696,8 @@ async function secretaryState(ctx: SecretaryContext): Promise<SecretaryState> {
     .update(JSON.stringify(new SecretaryStore(ctx.dir).schedules()))
     .digest('hex')
     .slice(0, 12);
-  return { ...state, secretaryId: ctx.id, schedulesRev };
+  const liveStatus = getSecretaryLiveStatus(ctx.id);
+  return { ...state, secretaryId: ctx.id, schedulesRev, ...(liveStatus ? { liveStatus } : {}) };
 }
 
 function secretarySummaries(): SecretarySummary[] {
@@ -844,6 +851,26 @@ function secretaryOfPending(pendingId: string): SecretaryContext | null {
   for (const ctx of secretaryContexts()) {
     const pending = new SecretaryStore(ctx.dir).dispatch().pending;
     if (pending && Object.hasOwn(pending, pendingId)) return ctx;
+  }
+  return null;
+}
+
+/** 挂着这条非阻塞提问卡的秘书 */
+function secretaryOfQuestion(questionId: string, secretaryId?: unknown): SecretaryContext | null {
+  if (typeof secretaryId === 'string' && secretaryId) {
+    const ctx = secretaryContext(secretaryId);
+    if (ctx) {
+      const has = new SecretaryStore(ctx.dir)
+        .dispatch()
+        .questions?.some((entry) => entry.id === questionId);
+      if (has) return ctx;
+    }
+  }
+  for (const ctx of secretaryContexts()) {
+    const has = new SecretaryStore(ctx.dir)
+      .dispatch()
+      .questions?.some((entry) => entry.id === questionId);
+    if (has) return ctx;
   }
   return null;
 }
@@ -1050,6 +1077,13 @@ export function registerSecretaryHandlers(): void {
     driver?.observe(event);
     for (const instance of hosts.values()) instance.onAgentEvent(event, changes);
     contacts?.observeAgentEvent(event);
+    if (event.type === 'worker-exited') {
+      if (clearAllSecretaryLiveStatuses()) broadcastState();
+    } else if (event.type === 'turn-failed') {
+      const sessionId = 'identity' in event && event.identity ? event.identity.sessionId : null;
+      const secId = sessionId ? secretaryIdOfConversation(sessionId) : null;
+      if (secId && clearSecretaryLiveStatus(secId)) broadcastState();
+    }
     // 改了名字或人设的会话等本轮跑完再释放，免得打断正在跑的一轮；压缩结束也补判一次
     if (
       event.type === 'turn-completed' ||
@@ -1347,6 +1381,21 @@ export function registerSecretaryHandlers(): void {
     if (!ctx) return { ok: false, error: 'not-found' };
     return dismissPending(dispatchPortsFor(ctx), parsed.pendingId);
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SECRETARY_DISMISS_QUESTION,
+    async (event, request: unknown, secretaryId: unknown) => {
+      if (!isMainRenderer(event.sender.id)) return { ok: false, error: 'invalid sender' };
+      if (!secretaryEnabled()) return { ok: false, error: 'disabled' };
+      if (!request || typeof request !== 'object' || Array.isArray(request))
+        return { ok: false, error: 'invalid request' };
+      const questionId = (request as Record<string, unknown>).questionId;
+      if (!isNonEmptyString(questionId)) return { ok: false, error: 'invalid request' };
+      const ctx = secretaryOfQuestion(questionId, secretaryId);
+      if (!ctx) return { ok: false, error: 'not-found' };
+      return dismissQuestion(dispatchPortsFor(ctx), questionId);
+    }
+  );
 
   ipcMain.handle(
     IPC_CHANNELS.SECRETARY_MARK_RESULT,

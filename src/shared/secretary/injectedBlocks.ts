@@ -16,6 +16,7 @@ export type InjectedSegment =
   | { kind: 'todo'; raw: string }
   | { kind: 'trigger'; raw: string }
   | { kind: 'generation'; step: 'flush' | 'brief'; body: string }
+  | { kind: 'userDirect'; raw: string }
   | { kind: 'notice'; tag: string; body: string };
 
 export function goalHeadline(goal: string): string {
@@ -95,6 +96,7 @@ export function splitInjectedBlocks(text: string): InjectedSegment[] | null {
     else if (tag === 'secretary-todo') segments.push({ kind: 'todo', raw });
     else if (tag === 'secretary-trigger') segments.push({ kind: 'trigger', raw });
     else if (tag === 'session-updates') segments.push({ kind: 'updates', raw });
+    else if (tag === 'secretary-user-direct') segments.push({ kind: 'userDirect', raw });
     else if (tag === 'secretary-flush' || tag === 'secretary-brief')
       segments.push({
         kind: 'generation',

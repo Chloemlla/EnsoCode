@@ -111,6 +111,7 @@ import { appendAudit } from './audit';
 import { archivedBySecretary } from './autoArchive';
 import { applyCleanup, type CleanupPorts, cleanupReportText, realCleanupPorts } from './cleanup';
 import { appendDailyRecord } from './dailyLog';
+import { dropDirectUserNotesFor } from './directUserNotes';
 import { todoDispatchPrompt } from './dispatchBrief';
 import {
   followDepsFor,
@@ -120,10 +121,20 @@ import {
 } from './following';
 import { parseGithubRepo } from './githubOps';
 import { realImageViewDeps } from './imageView';
+import { setSecretaryLiveStatus } from './liveStatus';
 import { projectAliasesFromSettings, secretaryProjectName } from './projectLabel';
 import { type SavedProposal, saveProposalRecord } from './proposals';
+import { postSecretaryQuestion, removeSecretaryQuestion } from './questions';
 import { type SecretarySessionStatus, visibleProjects } from './readers';
-import { closeRelayAsk, dropRelaysFor, pendingRelay, relayKey, sessionLabel } from './relay';
+import {
+  closeRelayAsk,
+  dropRelaysFor,
+  escalateRelayAsk,
+  listEscalatedRelays,
+  pendingRelay,
+  relayKey,
+  sessionLabel,
+} from './relay';
 import { runGit } from './repoStatus';
 import {
   buildBoard,
@@ -396,6 +407,8 @@ export interface SecretaryDispatchPorts {
   nextSweepAt?(): MaybePromise<number | undefined>;
   /** 最近一次待办巡检（定时或手动）的时刻：派发限额按这一轮的批次计数 */
   lastSweepAt?(): MaybePromise<number | undefined>;
+  /** 更新或清空秘书的一句话实时状态（纯内存） */
+  setLiveStatus?(text: string | null): void;
 }
 
 const DISPATCH_OPS = [
@@ -411,6 +424,9 @@ const DISPATCH_OPS = [
   'result_mark_undo',
   'needs_user_escalate',
   'session_answer',
+  'session_ask_escalate',
+  'status_update',
+  'user_question_post',
   'session_takeover_propose',
   'proposal_cancel',
   'todo_list',
@@ -1925,6 +1941,7 @@ export function revokeTakeover(
   );
   // 挂起的转交提问一并作废：撤销后秘书不能再代答
   dropRelaysFor(file, conversationId);
+  dropDirectUserNotesFor(file, conversationId);
   // 记进「不再跟踪」：范围权限不会再让秘书自动管回这个会话，只有确认卡能重新授权
   file.untracked = [
     conversationId,
@@ -2648,6 +2665,107 @@ export function createSecretaryDispatchHandlers(
       });
       notifySecretaryChanged();
       return { ok: true, result: { status: 'answered', conversationId, askId } };
+    },
+
+    async session_ask_escalate(params, ctx) {
+      const conversationId = stringParam(params, 'conversationId');
+      if (!conversationId)
+        return { ok: false, error: 'invalid arguments: "conversationId" is required' };
+      const askId = stringParam(params, 'askId');
+      if (!askId) return { ok: false, error: 'invalid arguments: "askId" is required' };
+      const note = stringParam(params, 'note');
+      if (!ctx.secretaryConversationId) return invalidArguments;
+      const op = 'session_ask_escalate';
+      const profile = await profileOf(ports);
+      const check = await checkOperate(ports, conversationId, profile);
+      if (!check.ok) return deny(ports, ctx, op, check.code, conversationId);
+      const label = await sessionLabelOf(ports, conversationId);
+      const file = ports.dispatchFile();
+      const now = ports.now();
+      const escalated = escalateRelayAsk(file, { conversationId, askId, note }, now);
+      if (!escalated.ok) {
+        if (escalated.error === 'timed-out') {
+          const closed = closeRelayAsk(file, { conversationId, askId, by: 'timeout' }, now, label);
+          if (closed.update) file.outbox = enqueueUpdate(file.outbox, closed.update);
+          ports.saveDispatch(file);
+        }
+        return auditFailure(ports, ctx, op, escalated.error, conversationId);
+      }
+      ports.saveDispatch(file);
+      ports.audit({
+        at: now,
+        secretaryConversationId: ctx.secretaryConversationId,
+        op,
+        targetId: conversationId,
+        ok: true,
+        detail: askId,
+      });
+      notifySecretaryChanged();
+      return {
+        ok: true,
+        result: {
+          status: 'escalated',
+          conversationId,
+          askId,
+          message:
+            'Question released directly to the user above the composer. Continue other work or end your turn; you will be notified once the user answers.',
+        },
+      };
+    },
+
+    async status_update(params, ctx) {
+      if (!ctx.secretaryConversationId) return invalidArguments;
+      const raw = params.text;
+      if (raw !== null && typeof raw !== 'string') {
+        return { ok: false, error: 'invalid arguments: "text" must be a string or null' };
+      }
+      ports.setLiveStatus?.(raw);
+      notifySecretaryChanged();
+      return {
+        ok: true,
+        result: {
+          status: raw?.trim() ? 'updated' : 'cleared',
+        },
+      };
+    },
+
+    async user_question_post(params, ctx) {
+      if (!ctx.secretaryConversationId) return invalidArguments;
+      const question = stringParam(params, 'question');
+      if (!question) return { ok: false, error: 'invalid arguments: "question" is required' };
+      const rawOptions = Array.isArray(params.options)
+        ? params.options.filter((v): v is string => typeof v === 'string')
+        : undefined;
+      const op = 'user_question_post';
+      const file = ports.dispatchFile();
+      const now = ports.now();
+      const id = `secq-${ports.newId()}`;
+      const posted = postSecretaryQuestion(file, {
+        id,
+        secretaryConversationId: ctx.secretaryConversationId,
+        question,
+        options: rawOptions,
+        createdAt: now,
+      });
+      if (!posted.ok) return auditFailure(ports, ctx, op, posted.error);
+      ports.saveDispatch(file);
+      ports.audit({
+        at: now,
+        secretaryConversationId: ctx.secretaryConversationId,
+        op,
+        targetId: id,
+        ok: true,
+      });
+      notifySecretaryChanged();
+      return {
+        ok: true,
+        result: {
+          status: 'posted',
+          questionId: id,
+          message:
+            'Question card posted above the composer without blocking your turn. Continue any independent work or end your turn cleanly.',
+        },
+      };
     },
 
     async todo_list(params) {
@@ -3806,6 +3924,25 @@ export async function markResult(
   return { ok: true };
 }
 
+/** 用户关闭或已答复一条秘书非阻塞提问卡：从挂起表里移除 */
+export function dismissQuestion(
+  ports: SecretaryDispatchPorts,
+  questionId: string
+): DismissResultResult {
+  const file = ports.dispatchFile();
+  if (!removeSecretaryQuestion(file, questionId)) return { ok: false, error: 'not-found' };
+  ports.saveDispatch(file);
+  ports.audit({
+    at: ports.now(),
+    secretaryConversationId: null,
+    op: 'question_dismiss',
+    targetId: questionId,
+    ok: true,
+  });
+  notifySecretaryChanged();
+  return { ok: true };
+}
+
 export type AnswerNeedsUserResult = { ok: true; cleared: boolean } | { ok: false; error: string };
 
 const ANSWER_MAX_CHARS = 500;
@@ -4201,6 +4338,8 @@ export async function buildSecretaryState(
 ): Promise<SecretaryState> {
   const loaded = await loadSecretaryBoard(ports);
   const { activity: _activity, ...board } = loaded.board;
+  const escalatedAsks = listEscalatedRelays(loaded.file);
+  const questions = loaded.file.questions ?? [];
   return {
     enabled: extra.enabled,
     projectId: extra.projectId,
@@ -4209,6 +4348,8 @@ export async function buildSecretaryState(
     board,
     proposals: loaded.file.proposals,
     takeovers: takeoverViews(loaded.file, loaded.rows, loaded.projects, loaded.aliases),
+    ...(escalatedAsks.length > 0 ? { escalatedAsks } : {}),
+    ...(questions.length > 0 ? { questions } : {}),
   };
 }
 
@@ -4534,6 +4675,9 @@ export function dispatchPortsFor(ctx: SecretaryContext): SecretaryDispatchPorts 
     },
     refollow: (from, to) => renameFollowedTarget(from, to, follow()),
     unfollow: (targetId) => unfollowTarget(targetId, follow()),
+    setLiveStatus: (text) => {
+      setSecretaryLiveStatus(ctx.id, text);
+    },
     // 按任务内容检索过往经验注入首条 prompt；检索/超时/开关的降级全部收敛在 dispatchRecall 里
     memoryRecall: async (input) => (await import('./dispatchRecall')).recallSectionText(input),
     onTodoWaitingOn: (todo) => {

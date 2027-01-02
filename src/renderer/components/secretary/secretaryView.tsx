@@ -10,6 +10,8 @@ export interface SecretarySectionView {
   running: number;
   /** 超过派发上限、还在排队的会话：和在跑的分开数 */
   queued: number;
+  /** 秘书通过 status_update 写入的一句话实时进展 */
+  liveStatus?: string;
   /** false = 未完成初次设置，点击进欢迎页 */
   configured: boolean;
   color?: string;
@@ -19,7 +21,7 @@ export interface SecretarySectionView {
 
 /** 秘书伪项目的展示状态；开关关掉时整块不出现 */
 export function secretarySectionView(
-  secretary: Pick<SecretaryState, 'enabled' | 'profile' | 'board' | 'secretaryId'>,
+  secretary: Pick<SecretaryState, 'enabled' | 'profile' | 'board' | 'secretaryId' | 'liveStatus'>,
   t: (key: string) => string,
   secretaryId?: string
 ): SecretarySectionView | null {
@@ -36,6 +38,7 @@ export function secretarySectionView(
     needsYou: secretary.board.needsYou.length,
     running: secretary.board.running.length - queued,
     queued,
+    ...(secretary.liveStatus?.text ? { liveStatus: secretary.liveStatus.text } : {}),
     configured: profile !== null,
     ...(profile ? { color: profile.avatar.color } : {}),
     ...(imageVersion
@@ -63,7 +66,7 @@ export function SecretarySummary({
   const { t } = useI18n();
   if (!view.configured) return <>{t('Click to finish setup')}</>;
   const active = view.running + view.queued;
-  if (view.needsYou === 0 && active === 0) return <>{t('Nothing running')}</>;
+  if (view.needsYou === 0 && active === 0 && !view.liveStatus) return <>{t('Nothing running')}</>;
   const label = [
     ...(view.running > 0 ? [t('{{n}} running', { n: view.running })] : []),
     ...(view.queued > 0 ? [t('{{n}} queued', { n: view.queued })] : []),
@@ -75,7 +78,17 @@ export function SecretarySummary({
           {t('{{n}} waiting', { n: view.needsYou })}
         </span>
       )}
-      {view.needsYou > 0 && active > 0 && ' · '}
+      {view.needsYou > 0 && (active > 0 || view.liveStatus) && ' · '}
+      {view.liveStatus && (
+        <span
+          data-enso="secretary-live-status"
+          className="min-w-0 truncate text-muted-foreground"
+          title={view.liveStatus}
+        >
+          {view.liveStatus}
+        </span>
+      )}
+      {view.liveStatus && active > 0 && ' · '}
       {active > 0 &&
         (onToggleRunning ? (
           <button

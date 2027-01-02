@@ -243,6 +243,20 @@ const SPECS: Record<SecretaryOp, OpSpec> = {
     keys: ['conversationId', 'askId', 'answer'],
     aliases: { sessionId: 'conversationId', id: 'askId', requestId: 'askId' },
   },
+  session_ask_escalate: {
+    keys: ['conversationId', 'askId', 'note'],
+    aliases: { sessionId: 'conversationId', id: 'askId', requestId: 'askId', reason: 'note' },
+  },
+  status_update: {
+    keys: ['text'],
+    nullable: ['text'],
+    aliases: { status: 'text', message: 'text' },
+  },
+  user_question_post: {
+    keys: ['question', 'options'],
+    arrays: ['options'],
+    aliases: { text: 'question', prompt: 'question', choices: 'options' },
+  },
   session_takeover_propose: {
     keys: ['conversationId', 'reason'],
     aliases: { sessionId: 'conversationId', id: 'conversationId', why: 'reason' },
@@ -1233,6 +1247,57 @@ const SCHEMAS: Record<
         },
       },
       ['conversationId', 'askId', 'answer']
+    ),
+  },
+  session_ask_escalate: {
+    description:
+      'Release a pending ask-relay question from a dispatched or tracked session straight to the user so they can answer it directly without blocking your turn. Use this when only the user can decide (irreversible actions, product/preference calls, accounts/money, pushing/merging/deleting branches). Once escalated, the original question card appears above the secretary composer and the session resumes immediately when the user answers.',
+    parameters: object(
+      {
+        conversationId: id('Session id from the ask-relay update'),
+        askId: id('askId from the ask-relay update'),
+        note: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 240,
+          description: 'Optional short one-line note giving context for the user',
+        },
+      },
+      ['conversationId', 'askId']
+    ),
+  },
+  status_update: {
+    description:
+      'Update your one-line live status shown on the secretary sidebar card and panel header without posting a chat message or triggering an unread badge. Pass a short standalone sentence (up to 80 chars) describing what is in progress, or null to clear it.',
+    parameters: object(
+      {
+        text: {
+          anyOf: [{ type: 'string', minLength: 1, maxLength: 80 }, { type: 'null' }],
+          description: 'Short standalone live status (up to 80 chars), or null to clear',
+        },
+      },
+      ['text']
+    ),
+  },
+  user_question_post: {
+    description:
+      'Post a non-blocking question card above the secretary composer without pausing your current turn. Use this when you need a user decision on one stream of work while continuing other dispatches or ending your turn cleanly. When the user clicks an option or replies, their answer arrives as a normal user message.',
+    parameters: object(
+      {
+        question: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 500,
+          description: 'Concise question for the user',
+        },
+        options: {
+          type: 'array',
+          maxItems: 4,
+          items: { type: 'string', minLength: 1, maxLength: 80 },
+          description: 'Optional up to 4 concise button options',
+        },
+      },
+      ['question']
     ),
   },
   session_takeover_propose: {

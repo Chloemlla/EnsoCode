@@ -6163,6 +6163,14 @@ export const zhTranslations: Record<string, string> = {
   'Viewing historical version v{{version}}': '正在查看历史版本 v{{version}}',
   'Waiting for your review and approval': '等待你的评审与批准',
   '{{count}} comments': '{{count}} 条评论',
+  'Pending requests': '待处理请求',
+  'Untitled session': '未命名会话',
+  'Previous request': '上一条请求',
+  'Next request': '下一条请求',
+  'Expand pending requests': '展开待处理请求',
+  'Collapse pending requests': '收起待处理请求',
+  'Dismiss question': '关闭提问',
+  'Type your reply…': '输入回复…',
 };
 
 export function normalizeLocale(input?: string): Locale {

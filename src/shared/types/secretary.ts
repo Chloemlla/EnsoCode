@@ -369,6 +369,32 @@ export interface SecretaryRelayAsk {
   /** 收尾的答案：秘书代答或用户直接答 */
   answer?: string;
   answeredAt?: number;
+  /** 秘书判断需用户拍板后放行直答的时间戳与附注：不再二次 ask_user 阻塞秘书自身 */
+  escalatedAt?: number;
+  note?: string;
+}
+
+/** 秘书放行给用户直答的子会话提问，供聊天框上方聚合条直接渲染 */
+export interface SecretaryEscalatedAsk {
+  conversationId: string;
+  askId: string;
+  note?: string;
+  escalatedAt: number;
+}
+
+/** 秘书通过 status_update 写入的一句话实时进展（纯内存态，不写聊天流、不标未读） */
+export interface SecretaryLiveStatus {
+  text: string;
+  updatedAt: number;
+}
+
+/** 秘书通过 user_question_post 挂出的非阻塞提问卡：不卡住当前 turn，用户作答后以普通消息发回 */
+export interface SecretaryUserQuestion {
+  id: string;
+  secretaryConversationId: string;
+  question: string;
+  options?: string[];
+  createdAt: number;
 }
 
 /** 需要用户亲自看一眼的结果；其余结果只是记录，不占工作台的「需要你处理」 */
@@ -562,6 +588,10 @@ export interface SecretaryDispatchFile {
   dispatched: Record<string, DispatchRecord>;
   /** 转交给秘书的提问；key 是 `${conversationId}|${askId}` */
   relays?: Record<string, SecretaryRelayAsk>;
+  /** 用户直接写给秘书托管/派出会话的消息摘要：不主动唤醒秘书，随下次消息捎带 */
+  directUserNotes?: SecretaryDirectUserNote[];
+  /** 秘书挂出的非阻塞提问卡；用户作答或关闭后移除 */
+  questions?: SecretaryUserQuestion[];
   /** 等依赖的派发；开始或出问题后从这里移走 */
   pending?: Record<string, PendingDispatch>;
   named: string[];
@@ -600,6 +630,15 @@ export interface SecretaryDispatchFile {
     /** 第一次推迟的时间：等太久也不再等它，避免一条在途把整个队列钉住 */
     deferredSince?: number;
   };
+}
+
+/** 用户直接发给被托管会话的摘要：不单独唤醒秘书，随下一条消息捎带 */
+export interface SecretaryDirectUserNote {
+  id: string;
+  conversationId: string;
+  label: string;
+  text: string;
+  at: number;
 }
 
 /** 投递成功时记下的结果回传，用来挡 10 分钟内的重复 */
@@ -1021,6 +1060,12 @@ export interface SecretaryState {
   takeovers: SecretaryTakeoverView[];
   /** 定时清单的指纹：定时增删、触发都会变，状态推送按内容去重时面板才收得到 */
   schedulesRev?: string;
+  /** 秘书放行给用户直答的子会话提问 */
+  escalatedAsks?: SecretaryEscalatedAsk[];
+  /** 秘书的一句话实时进展（纯内存，异常结束或重启自动清） */
+  liveStatus?: SecretaryLiveStatus | null;
+  /** 秘书挂出的非阻塞提问卡 */
+  questions?: SecretaryUserQuestion[];
 }
 
 /**

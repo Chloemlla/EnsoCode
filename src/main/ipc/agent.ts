@@ -277,6 +277,10 @@ import type { RestartManifestEntry } from '../services/restartManifest';
 import { materializeBuiltinSkills } from '../services/secretary/builtinSkills';
 import { ContactStore, hasContactRoutes } from '../services/secretary/contact/store';
 import { secretaryToolDescriptors, secretaryToolsDir } from '../services/secretary/customTools';
+import {
+  prepareDirectUserNotesForSecretary,
+  recordUserDirectMessageToTrackedSession,
+} from '../services/secretary/directUserNotes';
 import { forgetDispatchSession, notifySecretaryChanged } from '../services/secretary/dispatch';
 import {
   secretaryContextGenerationsEnabled,
@@ -291,6 +295,7 @@ import {
   sessionFileReferences,
   setSecretaryImageStore,
 } from '../services/secretary/inboundImages';
+import { clearSecretaryLiveStatus } from '../services/secretary/liveStatus';
 import { turnRestriction } from '../services/secretary/peers';
 import { buildSecretarySystemPrompt } from '../services/secretary/prompt';
 import {
@@ -1259,7 +1264,19 @@ export function promptRootFromMain(
 ): AgentActionResult {
   const identity = exactIdentity(sessionId);
   if (!identity) return { ok: false, error: STALE_SESSION_ERROR };
-  return promptSession(identity, text, images, deliveryId, undefined, rejectWhenBusy);
+  const directNotes = isSecretaryConversation(identity.sessionId)
+    ? prepareDirectUserNotesForSecretary(identity.sessionId, text)
+    : null;
+  const result = promptSession(
+    identity,
+    directNotes ? directNotes.text : text,
+    images,
+    deliveryId,
+    undefined,
+    rejectWhenBusy
+  );
+  if (result.ok) directNotes?.commit();
+  return result;
 }
 
 /**
@@ -1298,7 +1315,12 @@ export function steerRootFromMain(
 ): AgentActionResult {
   const identity = exactIdentity(sessionId);
   if (!identity) return { ok: false, error: STALE_SESSION_ERROR };
-  return steerSession(identity, text, images, deliveryId);
+  const directNotes = isSecretaryConversation(identity.sessionId)
+    ? prepareDirectUserNotesForSecretary(identity.sessionId, text)
+    : null;
+  const result = steerSession(identity, directNotes ? directNotes.text : text, images, deliveryId);
+  if (result.ok) directNotes?.commit();
+  return result;
 }
 
 /** 根会话刚 spawn / 恢复时 worker 还没报 parent-ready：等它报，最多等 timeoutMs */
@@ -3925,14 +3947,37 @@ export function registerAgentHandlers(): void {
       if (agentSessionIndex.isDetached(identity))
         return { ok: false, error: DETACHED_SESSION_ERROR };
       const typedImages = images as { data: string; mimeType: string }[] | undefined;
-      return deliverQueuedOnce(identity.sessionId, queuedId, () =>
+      const isSec = isSecretaryConversation(identity.sessionId);
+      const preparedText = withSecretaryImagePaths(identity.sessionId, text as string, typedImages);
+      const directNotes = isSec
+        ? prepareDirectUserNotesForSecretary(identity.sessionId, preparedText)
+        : null;
+      const result = deliverQueuedOnce(identity.sessionId, queuedId, () =>
         promptSession(
           identity,
-          withSecretaryImagePaths(identity.sessionId, text as string, typedImages),
+          directNotes ? directNotes.text : preparedText,
           typedImages,
           deliveryId
         )
       );
+      if (result.ok) {
+        if (isSec) {
+          directNotes?.commit();
+        } else if (secretaryEnabled()) {
+          const conv = sourceAuthority?.conversation(identity.sessionId);
+          const proj = conv ? sourceAuthority?.project(conv.projectId) : undefined;
+          recordUserDirectMessageToTrackedSession({
+            conversationId: identity.sessionId,
+            text: text as string,
+            id: deliveryId ?? `prompt:${Date.now()}`,
+            projectId: conv?.projectId,
+            projectPath: proj?.canonicalPath,
+            projectName: proj ? path.basename(proj.canonicalPath) : undefined,
+            settings: readSettings(),
+          });
+        }
+      }
+      return result;
     }
   );
 
@@ -3961,15 +4006,38 @@ export function registerAgentHandlers(): void {
       if (agentSessionIndex.isDetached(identity))
         return { ok: false, error: DETACHED_SESSION_ERROR };
       const typedImages = images as { data: string; mimeType: string }[] | undefined;
-      return deliverQueuedOnce(identity.sessionId, queuedId, () =>
+      const isSec = isSecretaryConversation(identity.sessionId);
+      const preparedText = withSecretaryImagePaths(identity.sessionId, text as string, typedImages);
+      const directNotes = isSec
+        ? prepareDirectUserNotesForSecretary(identity.sessionId, preparedText)
+        : null;
+      const result = deliverQueuedOnce(identity.sessionId, queuedId, () =>
         steerSession(
           identity,
-          withSecretaryImagePaths(identity.sessionId, text as string, typedImages),
+          directNotes ? directNotes.text : preparedText,
           typedImages,
           deliveryId,
           ...(redirectApprovals === true ? ([undefined, true] as const) : [])
         )
       );
+      if (result.ok) {
+        if (isSec) {
+          directNotes?.commit();
+        } else if (secretaryEnabled()) {
+          const conv = sourceAuthority?.conversation(identity.sessionId);
+          const proj = conv ? sourceAuthority?.project(conv.projectId) : undefined;
+          recordUserDirectMessageToTrackedSession({
+            conversationId: identity.sessionId,
+            text: text as string,
+            id: deliveryId ?? `steer:${Date.now()}`,
+            projectId: conv?.projectId,
+            projectPath: proj?.canonicalPath,
+            projectName: proj ? path.basename(proj.canonicalPath) : undefined,
+            settings: readSettings(),
+          });
+        }
+      }
+      return result;
     }
   );
 
@@ -3990,6 +4058,8 @@ export function registerAgentHandlers(): void {
     (_event, sessionId: unknown, options: unknown): AgentActionResult => {
       if (typeof sessionId === 'string' && sessionId.length > 0) {
         upstreamRecovery?.cancel(sessionId);
+        const secId = secretaryIdOfConversation(sessionId);
+        if (secId && clearSecretaryLiveStatus(secId)) notifySecretaryChanged();
       }
       const identity = exactIdentity(sessionId);
       if (!identity) return { ok: false, error: 'invalid abort or stale session generation' };

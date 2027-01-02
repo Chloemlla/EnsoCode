@@ -76,6 +76,8 @@ export function secretaryHandlersFor(
     contact_send_file: denyWhenRestricted(contactSendFileHandlerFor(ctx.dir), restricted),
     ...cleanupHandlersFor(ctx, profile),
     ...dispatches,
+    status_update: denyWhenRestricted(dispatches.status_update, restricted),
+    user_question_post: denyWhenRestricted(dispatches.user_question_post, restricted),
     proposal_cancel: denyWhenRestricted(dispatches.proposal_cancel, restricted),
     todo_item_remove: denyWhenRestricted(dispatches.todo_item_remove, restricted),
     todo_item_reopen: denyWhenRestricted(dispatches.todo_item_reopen, restricted),

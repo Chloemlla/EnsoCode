@@ -820,6 +820,7 @@ function InjectedSegments({
             />
           );
         }
+        if (segment.kind === 'userDirect') return null;
         if (segment.kind === 'generation') {
           const flush = segment.step === 'flush';
           return (

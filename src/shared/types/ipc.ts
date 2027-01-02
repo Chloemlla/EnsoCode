@@ -35,6 +35,8 @@ export const IPC_CHANNELS = {
   SECRETARY_DISMISS_RESULT: 'secretary:dismiss-result',
   /** 秘书：用户忽略一条出问题的等待派发，从等待表里移除 */
   SECRETARY_DISMISS_PENDING: 'secretary:dismiss-pending',
+  /** 秘书：用户关闭或已作答一条非阻塞提问卡，从挂起表里移除 */
+  SECRETARY_DISMISS_QUESTION: 'secretary:dismiss-question',
   /** 秘书：用户手动把一条派发记录标记完成，或撤销这个标记放回进行中 */
   SECRETARY_MARK_RESULT: 'secretary:mark-result',
   /** 秘书：停掉一条派发记录里遗留的后台任务（常驻服务、卡死的命令） */

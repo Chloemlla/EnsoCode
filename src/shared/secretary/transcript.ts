@@ -41,6 +41,7 @@ const INJECTED_BLOCK_SILENCEABLE = {
   'secretary-trigger': true,
   'secretary-flush': true,
   'secretary-brief': false,
+  'secretary-user-direct': true,
 } as const satisfies Record<string, boolean>;
 export type InjectedBlockTag = keyof typeof INJECTED_BLOCK_SILENCEABLE;
 export const INJECTED_BLOCK_TAGS = Object.keys(INJECTED_BLOCK_SILENCEABLE) as InjectedBlockTag[];

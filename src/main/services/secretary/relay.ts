@@ -2,6 +2,7 @@ import { RELAY_ASK_MAX_CHARS } from '@shared/secretary/parse';
 import type {
   SecretaryAuditEntry,
   SecretaryDispatchFile,
+  SecretaryEscalatedAsk,
   SecretaryRelayAsk,
   SecretaryUpdate,
 } from '@shared/types/secretary';
@@ -94,6 +95,52 @@ export function pendingRelay(
   askId: string
 ): SecretaryRelayAsk | undefined {
   return file.relays?.[relayKey(conversationId, askId)];
+}
+
+const ESCALATE_NOTE_MAX_CHARS = 240;
+
+/** 秘书判断某条 ask-relay 必须由用户拍板：标记放行直答，不阻塞秘书自身 turn */
+export function escalateRelayAsk(
+  file: SecretaryDispatchFile,
+  input: { conversationId: string; askId: string; note?: string },
+  now: number
+): { ok: true; relay: SecretaryRelayAsk } | { ok: false; error: string } {
+  const key = relayKey(input.conversationId, input.askId);
+  const relay = file.relays?.[key];
+  if (!relay) return { ok: false, error: 'not-found' };
+  if (relay.status !== 'pending') return { ok: false, error: `already-closed:${relay.status}` };
+  if (relay.expiresAt !== undefined && now >= relay.expiresAt) {
+    return { ok: false, error: 'timed-out' };
+  }
+  const trimmedNote = input.note?.replace(/\s+/gu, ' ').trim();
+  const note =
+    trimmedNote && trimmedNote.length > ESCALATE_NOTE_MAX_CHARS
+      ? `${trimmedNote.slice(0, ESCALATE_NOTE_MAX_CHARS)}…`
+      : trimmedNote || undefined;
+  const next: SecretaryRelayAsk = {
+    ...relay,
+    escalatedAt: relay.escalatedAt ?? now,
+    ...(note !== undefined ? { note } : {}),
+  };
+  file.relays = { ...(file.relays ?? {}), [key]: next };
+  return { ok: true, relay: next };
+}
+
+/** 列出仍在挂起且已放行给用户直答的提问，按放行时间升序 */
+export function listEscalatedRelays(file: SecretaryDispatchFile): SecretaryEscalatedAsk[] {
+  if (!file.relays) return [];
+  return Object.values(file.relays)
+    .filter(
+      (relay): relay is SecretaryRelayAsk & { escalatedAt: number } =>
+        relay.status === 'pending' && relay.escalatedAt !== undefined
+    )
+    .sort((a, b) => a.escalatedAt - b.escalatedAt)
+    .map((relay) => ({
+      conversationId: relay.conversationId,
+      askId: relay.askId,
+      ...(relay.note ? { note: relay.note } : {}),
+      escalatedAt: relay.escalatedAt,
+    }));
 }
 
 /**

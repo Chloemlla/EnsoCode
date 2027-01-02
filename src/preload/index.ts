@@ -703,6 +703,12 @@ const electronAPI = {
     /** 出问题的等待派发卡「忽略」：从等待表里移除 */
     dismissPending: (pendingId: string): Promise<{ ok: true } | { ok: false; error: string }> =>
       ipcRenderer.invoke(IPC_CHANNELS.SECRETARY_DISMISS_PENDING, { pendingId }),
+    /** 关闭或已作答一条秘书非阻塞提问卡：从挂起表里移除 */
+    dismissQuestion: (
+      questionId: string,
+      secretaryId?: string
+    ): Promise<{ ok: true } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IPC_CHANNELS.SECRETARY_DISMISS_QUESTION, { questionId }, secretaryId),
     /** 用户手动把一条派发记录标记完成，或撤销这个标记放回进行中 */
     markResult: (
       conversationId: string,
