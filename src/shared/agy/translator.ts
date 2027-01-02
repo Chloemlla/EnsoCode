@@ -55,6 +55,7 @@ const SPILLED_OUTPUT_TAIL =
 export interface ReduceAgyUpdateOptions {
   hideRedirectedSubagents?: boolean;
   hideRedirectedAskQuestion?: boolean;
+  hideRedirectedUpdateSteps?: boolean;
   takeoverTools?: boolean;
   hasWebSearch?: boolean;
 }
@@ -78,6 +79,7 @@ function isRedirectedNativeAttempt(
   const out = outputText(recordUpdate) ?? '';
   if (ENSO_HOOK_DENIAL_MARKERS.some((marker) => out.includes(marker))) return true;
   if (name === 'ask_question' && options?.hideRedirectedAskQuestion) return true;
+  if (name === 'update_steps' && options?.hideRedirectedUpdateSteps) return true;
   if (
     (options?.hideRedirectedSubagents || options?.takeoverTools) &&
     REDIRECTED_NATIVE_SUBAGENT_TOOLS.has(name)

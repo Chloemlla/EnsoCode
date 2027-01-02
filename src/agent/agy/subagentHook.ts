@@ -18,7 +18,7 @@ import path from 'node:path';
 export const ENSO_SUBAGENT_HOOK_NAME = 'enso-subagent-redirect';
 
 const NATIVE_MODE_MATCHER =
-  'invoke_subagent|start_subagent|define_subagent|manage_subagents|send_message|swarm|run_workflow|ask_question';
+  'invoke_subagent|start_subagent|define_subagent|manage_subagents|send_message|swarm|run_workflow|ask_question|update_steps';
 
 const HOOK_SCRIPT_SOURCE = `import fs from 'node:fs';
 import path from 'node:path';
@@ -36,7 +36,6 @@ const SUBAGENT_TOOLS = new Set([
 const ALLOWED_NATIVE_SUBAGENT_TYPES = new Set(['image-generator', 'browser']);
 const HARMLESS_INTERNAL_TOOLS = new Set([
   'update_focus',
-  'update_steps',
   'task_boundary',
   'enter_plan_mode',
   'exit_plan_mode',
@@ -82,6 +81,7 @@ const READ_META_STR_KEYS = new Set(['toolSummary']);
 const hasSubagent = process.argv.includes('--has-subagent');
 const hasWorkflow = process.argv.includes('--has-workflow');
 const hasAskUser = process.argv.includes('--has-ask-user');
+const hasTodo = process.argv.includes('--has-todo');
 const takeover = process.argv.includes('--takeover');
 const hasWebSearch = process.argv.includes('--has-web-search');
 const cliDirArg = process.argv.find((arg) => arg.startsWith('--agy-cli-dir='));
@@ -262,6 +262,12 @@ if (!toolName || toolName.startsWith('mcp_') || HARMLESS_INTERNAL_TOOLS.has(tool
       'EnsoCode tool redirect: Native ask_question cannot render interactive cards in EnsoCode. ' +
       'Call mcp_enso_ask_user instead.';
   }
+} else if (toolName === 'update_steps') {
+  if (hasTodo) {
+    denyReason =
+      'EnsoCode tool redirect: Native update_steps is not shown in EnsoCode TodoBar. ' +
+      'Call mcp_enso_todo instead.';
+  }
 } else if (takeover) {
   if (!spilledReadAllowed(toolName, payload)) {
     denyReason = takeoverDenyReason(toolName);
@@ -403,6 +409,7 @@ function buildHookFlags(options: {
   hasSubagent: boolean;
   hasWorkflow: boolean;
   hasAskUser: boolean;
+  hasTodo: boolean;
   takeoverTools: boolean;
   hasWebSearch: boolean;
   realCliDir: string;
@@ -411,6 +418,7 @@ function buildHookFlags(options: {
   if (options.hasSubagent) flags.push('--has-subagent');
   if (options.hasWorkflow) flags.push('--has-workflow');
   if (options.hasAskUser) flags.push('--has-ask-user');
+  if (options.hasTodo) flags.push('--has-todo');
   if (options.takeoverTools) flags.push('--takeover');
   if (options.hasWebSearch) flags.push('--has-web-search');
   if (options.realCliDir) flags.push(`--agy-cli-dir=${options.realCliDir}`);
@@ -463,6 +471,8 @@ export interface EnsureAgyGeminiOverlayOptions {
   hasWorkflow: boolean;
   /** 当前会话是否挂了 mcp_enso_ask_user */
   hasAskUser?: boolean;
+  /** 当前会话是否挂了 mcp_enso_todo */
+  hasTodo?: boolean;
   /** 是否开启「接管内置工具」模式 */
   takeoverTools?: boolean;
   /** 当前会话在接管模式下是否挂了 Enso web_search */
@@ -475,6 +485,7 @@ export interface EnsureAgyGeminiOverlayOptions {
  * - 不挂载用户全局 `~/.gemini` 的 skills、plugins、mcp_config.json、GEMINI.md 或桌面端 gateway config.json，
  *   确保会话严格只加载 Enso 当前 Profile 启用的技能与 MCP，独占完整的 20,000 token 工具预算；
  * - 按当前会话开关状态写入 `PreToolUse` 钩子（默认仅重定向子代理/工作流/ask_question；开启 takeoverTools 时全量接管内置工具并保留溢出 `output.txt` 直读后门）。
+ * - 当会话挂了 `todo` 时同步重定向原生 `update_steps` 到 `mcp_enso_todo`。
  */
 export function ensureAgyGeminiOverlay(options: EnsureAgyGeminiOverlayOptions): string | undefined {
   if (!options.baseDir) return undefined;
@@ -482,17 +493,20 @@ export function ensureAgyGeminiOverlay(options: EnsureAgyGeminiOverlayOptions): 
   const execPath = options.execPath ?? process.execPath;
   const platform = options.platform ?? process.platform;
   const hasAskUser = options.hasAskUser === true;
+  const hasTodo = options.hasTodo === true;
   const takeoverTools = options.takeoverTools === true;
   const hasWebSearch = options.hasWebSearch === true;
 
   const realGeminiDir = path.join(homeDir, '.gemini');
-  const needsHook = takeoverTools || options.hasSubagent || options.hasWorkflow || hasAskUser;
+  const needsHook =
+    takeoverTools || options.hasSubagent || options.hasWorkflow || hasAskUser || hasTodo;
 
   const modeParts = [
     takeoverTools ? 'tk' : 'nat',
     options.hasSubagent ? 'sa' : '',
     options.hasWorkflow ? 'wf' : '',
     hasAskUser ? 'ask' : '',
+    hasTodo ? 'td' : '',
     takeoverTools && hasWebSearch ? 'ws' : '',
   ].filter(Boolean);
   const overlayName = `agy-gemini-${modeParts.join('-')}`;
@@ -526,6 +540,7 @@ export function ensureAgyGeminiOverlay(options: EnsureAgyGeminiOverlayOptions): 
       hasSubagent: options.hasSubagent,
       hasWorkflow: options.hasWorkflow,
       hasAskUser,
+      hasTodo,
       takeoverTools,
       hasWebSearch,
       realCliDir,

@@ -870,13 +870,13 @@ describe.runIf(live)('agy live', () => {
         // 线上铁证 1：agy 确实发起了原生 invoke_subagent 且被 PreToolUse Hook 拦截
         expect(rawWireAfterSubagent).toContain('Native subagents run hidden outside EnsoCode');
         // 线上铁证 2：--gemini-dir 覆盖层严格遵循 Enso Profile 隔离，不泄漏本机 ~/.gemini 的 skills / mcp_config.json
-        expect(existsSync(path.join(sessionDir, 'agy-gemini-nat-sa', 'config', 'hooks.json'))).toBe(
-          true
-        );
         expect(
-          existsSync(path.join(sessionDir, 'agy-gemini-nat-sa', 'config', 'mcp_config.json'))
+          existsSync(path.join(sessionDir, 'agy-gemini-nat-sa-td', 'config', 'hooks.json'))
+        ).toBe(true);
+        expect(
+          existsSync(path.join(sessionDir, 'agy-gemini-nat-sa-td', 'config', 'mcp_config.json'))
         ).toBe(false);
-        expect(existsSync(path.join(sessionDir, 'agy-gemini-nat-sa', 'skills'))).toBe(false);
+        expect(existsSync(path.join(sessionDir, 'agy-gemini-nat-sa-td', 'skills'))).toBe(false);
 
         // Pillar 3: 内置 Tool — auto-edits 下 write_file + edit_file 免弹窗，run_command 搜索正常走审批卡片
         gate.mode = 'auto-edits';

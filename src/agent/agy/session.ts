@@ -375,6 +375,7 @@ export async function openAgySession(options: {
     const reduced = reduceAgyUpdate(segment.state, update, served, {
       hideRedirectedSubagents: ensoTools.includes('subagent'),
       hideRedirectedAskQuestion: ensoTools.includes('ask_user'),
+      hideRedirectedUpdateSteps: ensoTools.includes('todo'),
       takeoverTools: options.takeoverTools === true,
       hasWebSearch: ensoTools.includes('web_search') || ensoTools.includes('web_search_exa'),
     });

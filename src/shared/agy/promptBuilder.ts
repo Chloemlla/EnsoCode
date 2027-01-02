@@ -55,7 +55,7 @@ ${source} ${policyLine}`,
       ? `- When only the user can make a decision that blocks the work, ask with ${mcpName('ask_user')} instead of ending your reply with a question.`
       : '',
     has('todo')
-      ? `- For work with three or more steps, keep a list with ${mcpName('todo')}, passing the full list on every call and updating it as steps finish.`
+      ? `- For work with three or more steps, keep a list with ${mcpName('todo')} instead of your built-in \`update_steps\`, passing the full list on every call and updating it as steps finish.`
       : '',
     has('subagent')
       ? delegationLine(has)

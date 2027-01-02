@@ -357,4 +357,51 @@ describe('reduceAgyUpdate', () => {
       },
     });
   });
+
+  it('hides redirected native update_steps calls when hideRedirectedUpdateSteps is enabled', () => {
+    const titledStart = {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'steps-1',
+      title: 'Run update_steps',
+      kind: 'other',
+      status: 'in_progress',
+      rawInput: { steps: [{ title: 'Inspect files', status: 'in_progress' }] },
+    };
+    const hidden = reduceAgyUpdate(emptyTranslatorState(), titledStart, [], {
+      hideRedirectedUpdateSteps: true,
+    });
+    expect(hidden.effects).toEqual([]);
+    expect(hidden.state.tools).toEqual([]);
+
+    const followUp = reduceAgyUpdate(
+      hidden.state,
+      { sessionUpdate: 'tool_call_update', toolCallId: 'steps-1', status: 'failed' },
+      [],
+      { hideRedirectedUpdateSteps: true }
+    );
+    expect(followUp.effects).toEqual([]);
+    expect(followUp.state.tools).toEqual([]);
+
+    const namedStart = reduceAgyUpdate(
+      emptyTranslatorState(),
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'steps-2',
+        name: 'update_steps',
+        status: 'in_progress',
+        rawInput: { steps: [] },
+      },
+      [],
+      { hideRedirectedUpdateSteps: true }
+    );
+    expect(namedStart.effects).toEqual([]);
+    expect(namedStart.state.tools).toEqual([]);
+
+    // 未启用 todo 接管时正常透出，不丢卡
+    const kept = reduceAgyUpdate(emptyTranslatorState(), titledStart, [], {
+      hideRedirectedUpdateSteps: false,
+    });
+    expect(kept.effects).toHaveLength(1);
+    expect(kept.state.tools[0]).toMatchObject({ id: 'steps-1', name: 'update_steps' });
+  });
 });

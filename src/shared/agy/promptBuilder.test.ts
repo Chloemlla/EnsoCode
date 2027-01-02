@@ -138,6 +138,7 @@ describe('buildAgyPrompt', () => {
 
     const todoOnly = textOf(['todo']);
     expect(todoOnly).toContain('mcp_enso_todo');
+    expect(todoOnly).toContain('update_steps');
     expect(todoOnly).not.toContain('mcp_enso_ask_user');
     expect(todoOnly).not.toContain('mcp_enso_subagent');
   });

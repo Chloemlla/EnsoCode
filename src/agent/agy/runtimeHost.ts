@@ -48,6 +48,7 @@ export function openBoundAgySession(input: {
         hasSubagent: exposed.includes('subagent'),
         hasWorkflow: exposed.includes('workflow'),
         hasAskUser: exposed.includes('ask_user'),
+        hasTodo: exposed.includes('todo'),
         takeoverTools: config.takeoverTools,
         hasWebSearch: exposed.includes('web_search') || exposed.includes('web_search_exa'),
       })

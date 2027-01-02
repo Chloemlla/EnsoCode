@@ -129,11 +129,17 @@ describe('ensureAgyGeminiOverlay and subagent PreToolUse hook', () => {
       { toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser' } } },
       { toolCall: { name: 'read_file', args: { Path: '/etc/hosts' } } },
       { toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } },
+      {
+        toolCall: {
+          name: 'update_steps',
+          args: { steps: [{ title: 'step 1', status: 'in_progress' }] },
+        },
+      },
       '{malformed-json',
     ]) {
       expect(runHook(allowed)).toEqual({ decision: 'allow' });
     }
-  });
+  }, 15_000);
 
   it('strips desktop gateway.enabled in overlay config.json, intercepts ask_question, and enforces takeover mode with spilled output.txt backdoor', () => {
     const homeDir = makeTempDir('agy-fake-home-tk-');
@@ -162,6 +168,7 @@ describe('ensureAgyGeminiOverlay and subagent PreToolUse hook', () => {
       hasSubagent: true,
       hasWorkflow: false,
       hasAskUser: true,
+      hasTodo: true,
       takeoverTools: true,
       hasWebSearch: true,
     });
@@ -208,6 +215,17 @@ describe('ensureAgyGeminiOverlay and subagent PreToolUse hook', () => {
       decision: 'deny',
       reason: expect.stringContaining('mcp_enso_ask_user'),
     });
+    expect(
+      runHook({
+        toolCall: {
+          name: 'update_steps',
+          args: { steps: [{ title: 'inspect', status: 'in_progress' }] },
+        },
+      })
+    ).toEqual({
+      decision: 'deny',
+      reason: expect.stringContaining('mcp_enso_todo'),
+    });
     expect(runHook({ toolCall: { name: 'search_web', args: { query: 'hi' } } })).toEqual({
       decision: 'deny',
       reason: expect.stringContaining('mcp_enso_web_search'),
@@ -229,5 +247,71 @@ describe('ensureAgyGeminiOverlay and subagent PreToolUse hook', () => {
         toolCall: { name: 'read_file', args: { Path: spilledFile } },
       }).decision
     ).toBe('deny');
-  });
+  }, 15_000);
+
+  it('redirects update_steps to mcp_enso_todo in native mode when hasTodo is enabled, and allows it when hasTodo is disabled even in takeover mode', () => {
+    const homeDir = makeTempDir('agy-fake-home-todo-');
+    const baseDir = makeTempDir('agy-overlay-todo-');
+    mkdirSync(path.join(homeDir, '.gemini', 'antigravity-cli'), { recursive: true });
+
+    const nativeWithTodo = ensureAgyGeminiOverlay({
+      baseDir,
+      homeDir,
+      hasSubagent: false,
+      hasWorkflow: false,
+      hasTodo: true,
+      takeoverTools: false,
+    });
+    expect(nativeWithTodo).toBeDefined();
+    const hooksJson = JSON.parse(
+      readFileSync(path.join(nativeWithTodo!, 'config', 'hooks.json'), 'utf8')
+    ) as Record<string, { PreToolUse?: Array<{ matcher?: string }> }>;
+    expect(hooksJson[ENSO_SUBAGENT_HOOK_NAME]?.PreToolUse?.[0]?.matcher).toContain('update_steps');
+
+    const takeoverWithoutTodo = ensureAgyGeminiOverlay({
+      baseDir,
+      homeDir,
+      hasSubagent: false,
+      hasWorkflow: false,
+      hasTodo: false,
+      takeoverTools: true,
+    });
+    expect(takeoverWithoutTodo).toBeDefined();
+
+    if (process.platform === 'win32') return;
+
+    const runIn = (overlayDir: string, input: unknown) => {
+      const res = spawnSync('/bin/sh', ['-c', './enso-subagent-hook.sh'], {
+        cwd: path.join(overlayDir, 'config'),
+        input: JSON.stringify(input),
+        encoding: 'utf8',
+      });
+      expect(res.status).toBe(0);
+      return JSON.parse(res.stdout) as { decision: string; reason?: string };
+    };
+
+    expect(
+      runIn(nativeWithTodo!, {
+        toolCall: {
+          name: 'update_steps',
+          args: { steps: [{ title: 'check', status: 'pending' }] },
+        },
+      })
+    ).toEqual({
+      decision: 'deny',
+      reason: expect.stringContaining('mcp_enso_todo'),
+    });
+    expect(
+      runIn(nativeWithTodo!, { toolCall: { name: 'read_file', args: { Path: '/work/a.ts' } } })
+    ).toEqual({ decision: 'allow' });
+
+    expect(
+      runIn(takeoverWithoutTodo!, {
+        toolCall: {
+          name: 'update_steps',
+          args: { steps: [{ title: 'check', status: 'pending' }] },
+        },
+      })
+    ).toEqual({ decision: 'allow' });
+  }, 15_000);
 });
